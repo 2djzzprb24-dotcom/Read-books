@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book Reader</title>
+
+<style>
+:root {
+  --bg: #0b0b0d;
+  --card: #1c1c1e;
+  --accent: #0a84ff;
+  --text: #ffffff;
+  --muted: #8e8e93;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont;
+  background: var(--bg);
+  color: var(--text);
+}
+
+header {
+  padding: 16px;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
+section {
+  padding: 16px;
+}
+
+.card {
+  background: var(--card);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 16px;
+}
+
+select, input[type="file"], input[type="range"], button {
+  width: 100%;
+  padding: 12px;
+  border-radius: 10px;
+  border: none;
+  font-size: 16px;
+  background: #2c2c2e;
+  color: white;
+}
+
+button {
+  background: var(--accent);
+  font-weight: 600;
+  margin-top: 8px;
+}
+
+button.secondary {
+  background: #2c2c2e;
+}
+
+.chapter {
+  padding: 10px;
+  border-bottom: 1px solid #2c2c2e;
+}
+
+.chapter:hover {
+  background: #2c2c2e;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+}
+.controls button {
+  flex: 1;
+}
+
+label {
+  font-size: 14px;
+  color: var(--muted);
+  margin-bottom: 6px;
+  display: block;
+}
+</style>
+</head>
+
+<body>
+
+<header>📖 Book Reader</header>
+
+<section class="card">
+  <input type="file" id="fileInput" accept=".txt,.pdf">
+</section>
+
+<section class="card">
+  <label>Voice</label>
+  <select id="voiceSelect"></select>
+
+  <label>Speed</label>
+  <input type="range" id="rate" min="0.5" max="2" step="0.1" value="1">
+</section>
+
+<section class="card controls">
+  <button onclick="play()">▶ Play</button>
+  <button class="secondary" onclick="pause()">⏸ Pause</button>
+  <button class="secondary" onclick="stop()">⏹ Stop</button>
+</section>
+
+<section class="card">
+  <label>Chapters</label>
+  <div id="chapters"></div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<script>
+let fullText = "";
+let utterance;
+let chapters = [];
+let currentIndex = 0;
+
+// ---------- VOICES ----------
+function loadVoices() {
+  const voices = speechSynthesis.getVoices();
+  const select = document.getElementById("voiceSelect");
+  select.innerHTML = "";
+  voices.forEach((v, i) => {
+    if (v.lang.startsWith("en")) {
+      const opt = document.createElement("option");
+      opt.value = i;
+      opt.textContent = `${v.name} (${v.lang})`;
+      select.appendChild(opt);
+    }
+  });
+}
+speechSynthesis.onvoiceschanged = loadVoices;
+
+// ---------- FILE UPLOAD ----------
+document.getElementById("fileInput").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  if (file.type === "text/plain") {
+    fullText = await file.text();
+    processBook();
+  }
+
+  if (file.type === "application/pdf") {
+    const reader = new FileReader();
+    reader.onload = async function() {
+      const pdf = await pdfjsLib.getDocument(new Uint8Array(this.result)).promise;
+      let text = "";
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        text += content.items.map(i => i.str).join(" ") + "\n";
+      }
+      fullText = text;
+      processBook();
+    };
+    reader.readAsArrayBuffer(file);
+  }
+});
+
+// ---------- CHAPTER DETECTION ----------
+function processBook() {
+  chapters = fullText.split(/chapter\s+\d+|CHAPTER\s+\d+/g);
+  renderChapters();
+  restoreBookmark();
+}
+
+function renderChapters() {
+  const list = document.getElementById("chapters");
+  list.innerHTML = "";
+  chapters.forEach((c, i) => {
+    const div = document.createElement("div");
+    div.className = "chapter";
+    div.textContent = "Chapter " + (i + 1);
+    div.onclick = () => jumpToChapter(i);
+    list.appendChild(div);
+  });
+}
+
+// ---------- AUDIO ----------
+function play() {
+  stop();
+  utterance = new SpeechSynthesisUtterance(chapters[currentIndex]);
+  utterance.rate = document.getElementById("rate").value;
+
+  const voices = speechSynthesis.getVoices();
+  const voiceIndex = document.getElementById("voiceSelect").value;
+  utterance.voice = voices[voiceIndex];
+
+  utterance.onend = () => {
+    currentIndex++;
+    saveBookmark();
+  };
+
+  speechSynthesis.speak(utterance);
+}
+
+function pause() {
+  speechSynthesis.pause();
+}
+
+function stop() {
+  speechSynthesis.cancel();
+}
+
+// ---------- BOOKMARK ----------
+function saveBookmark() {
+  localStorage.setItem("bookmarkIndex", currentIndex);
+}
+
+function restoreBookmark() {
+  const saved = localStorage.getItem("bookmarkIndex");
+  if (saved !== null) currentIndex = parseInt(saved);
+}
+
+function jumpToChapter(i) {
+  currentIndex = i;
+  saveBookmark();
+  play();
+}
+</script>
+
+</body>
+</html>
